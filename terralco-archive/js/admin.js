@@ -286,7 +286,13 @@
         line.textContent = `Uploading ${file.name}…`;
         els.uploadProgress.appendChild(line);
 
-        const url = await uploadToCloudinary(file, sig);
+        let prepared = file;
+        if (file.size > MAX_UPLOAD_BYTES) {
+          line.textContent = `Shrinking ${file.name} (over 10 MB)…`;
+          prepared = await shrinkIfNeeded(file);
+        }
+        line.textContent = `Uploading ${file.name}…`;
+        const url = await uploadToCloudinary(prepared, sig);
         uploaded.push({ url, caption: "" });
         line.textContent = `Uploaded ${file.name}`;
       }
@@ -308,6 +314,40 @@
     } finally {
       els.uploadBtn.disabled = false;
     }
+  }
+
+  // Cloudinary's free plan rejects images over 10 MB, so anything bigger is
+  // re-encoded as a JPEG (and scaled down if needed) until it fits.
+  const MAX_UPLOAD_BYTES = 9.5 * 1024 * 1024;
+
+  async function shrinkIfNeeded(file) {
+    if (file.size <= MAX_UPLOAD_BYTES || !file.type.startsWith("image/")) return file;
+
+    const bitmap = await createImageBitmap(file);
+    let scale = Math.min(1, 4000 / Math.max(bitmap.width, bitmap.height));
+    let quality = 0.92;
+
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(bitmap.width * scale);
+      canvas.height = Math.round(bitmap.height * scale);
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
+      if (blob && blob.size <= MAX_UPLOAD_BYTES) {
+        bitmap.close();
+        const newName = file.name.replace(/\.[^.]+$/, "") + ".jpg";
+        return new File([blob], newName, { type: "image/jpeg" });
+      }
+      quality = Math.max(0.6, quality - 0.08);
+      scale *= 0.85;
+    }
+
+    bitmap.close();
+    throw new Error(`"${file.name}" is still over 10 MB after shrinking. Try exporting a smaller version.`);
   }
 
   function uploadToCloudinary(file, sig) {
