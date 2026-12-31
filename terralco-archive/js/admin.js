@@ -213,10 +213,21 @@
 
     const grid = wrap.querySelector(".manage-photo-grid");
     for (const photo of photos) {
+      const isCover = (album.cover || (photos[0] && photos[0].url)) === photo.url;
       const cell = document.createElement("div");
-      cell.className = "manage-photo";
-      cell.innerHTML = `<img src="${escapeAttr(photo.url)}" alt=""><button type="button" title="Delete photo">&times;</button>`;
-      cell.querySelector("button").addEventListener("click", () => deletePhoto(album.id, photo.url));
+      cell.className = "manage-photo" + (isCover ? " is-cover" : "");
+      cell.innerHTML = `
+        <img src="${escapeAttr(photo.url)}" alt="">
+        <button type="button" class="photo-delete" title="Delete photo">&times;</button>
+        ${
+          isCover
+            ? `<span class="cover-badge">Cover</span>`
+            : `<button type="button" class="photo-cover" title="Use this photo as the album cover">Set cover</button>`
+        }
+      `;
+      cell.querySelector(".photo-delete").addEventListener("click", () => deletePhoto(album.id, photo.url));
+      const coverBtn = cell.querySelector(".photo-cover");
+      if (coverBtn) coverBtn.addEventListener("click", () => setCover(album.id, photo.url));
       grid.appendChild(cell);
     }
 
@@ -251,6 +262,22 @@
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Could not delete photo.");
+      await refreshAlbums();
+    } catch (err) {
+      alert(err.message);
+    }
+  }
+
+  async function setCover(albumId, photoUrl) {
+    try {
+      const res = await authedFetch("/api/save-album", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "setCover", payload: { albumId, photoUrl } }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Could not set the cover.");
+      alert("Cover saved. It will show on the site (and here) after the redeploy finishes, usually under a minute.");
       await refreshAlbums();
     } catch (err) {
       alert(err.message);
