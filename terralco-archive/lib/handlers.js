@@ -94,8 +94,24 @@ async function handleSaveAlbum(token, action, payload) {
     const album = data.albums.find((a) => a.id === albumId);
     if (!album) return { status: 404, body: { error: "Album not found." } };
     album.photos = (album.photos || []).filter((p) => p.url !== photoUrl);
+    if (album.cover === photoUrl) {
+      album.cover = album.photos[0] ? album.photos[0].url : "";
+    }
 
     await github.writeAlbumsFile(data, sha, `Remove a photo from "${album.title}" (${session.name})`);
+    return { status: 200, body: { ok: true } };
+  }
+
+  if (action === "setCover") {
+    const { albumId, photoUrl } = payload;
+    const album = data.albums.find((a) => a.id === albumId);
+    if (!album) return { status: 404, body: { error: "Album not found." } };
+    if (!(album.photos || []).some((p) => p.url === photoUrl)) {
+      return { status: 404, body: { error: "That photo is not in this album." } };
+    }
+    album.cover = photoUrl;
+
+    await github.writeAlbumsFile(data, sha, `Set cover for "${album.title}" (${session.name})`);
     return { status: 200, body: { ok: true } };
   }
 
